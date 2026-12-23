@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>골프 라운드 기록장</title>
+<meta name="claude:search" content="골프 스코어카드 앱. 라운드 중 홀별 타수, 퍼트, 벌타, 페어웨이 안착을 기록하고 끝난 뒤 합계와 지난 기록을 본다. 초록색 모바일 화면. golf scorecard, round tracker.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef3ec;--card:#fff;--ink:#14261d;--mute:#5b6c62;--g:#1d6045;--on:#fff;--line:#d3ddd4;--flag:#f2c230;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a14;--card:#18271f;--ink:#e8f0ea;--mute:#9db0a4;--g:#6cc79b;--on:#0f1a14;--line:#2d4236}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a14;--card:#18271f;--ink:#e8f0ea;--mute:#9db0a4;--g:#6cc79b;--on:#0f1a14;--line:#2d4236}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR",sans-serif}
+main{max-width:30rem;margin:auto;padding:16px}h1{font-size:1.4rem;margin:4px 0 14px}h2{font-size:1.05rem;margin:20px 0 8px}
+button,input{font:inherit;color:inherit}button{border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:46px;padding:6px 14px;cursor:pointer}
+button.p{background:var(--g);color:var(--on);border-color:var(--g);font-weight:700}
+input{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin-bottom:8px}
+.row{display:flex;align-items:center;gap:8px;margin:8px 0}.row>b{flex:1}.row>.fill{flex:1}
+.step b{min-width:2.4ch;text-align:center;font-size:1.3rem}.step button{width:52px;font-size:1.4rem}
+.big{text-align:center;background:var(--card);border-radius:18px;padding:12px;border-top:6px solid var(--flag)}
+.big strong{font-size:4.5rem;line-height:1.1;display:block}
+.holes{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin:10px 0}
+.holes button{padding:0;min-height:44px;font-size:.8rem;line-height:1.2}.holes button.now{outline:3px solid var(--flag)}
+.holes span{display:block;margin:auto;width:1.7em;font-weight:700;font-size:1rem}
+.under{border:2px solid var(--g);border-radius:50%}.over{border:2px solid var(--mute)}
+.mute{color:var(--mute);font-size:.85rem}select{font:inherit;color:inherit;width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.row input{margin:0}.row>select,.row>input{flex:1;min-width:0}.opts button{flex:1;padding:4px}h3{font-size:1rem;margin:18px 0 0;border-bottom:1px solid var(--line)}.item{width:100%;text-align:left;margin-bottom:8px}
+</style></head><body><main id="app"></main>
+<script>
+const $=document.getElementById('app'),KEY='golf-v1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let S={cur:null,rounds:[]},view='home',hole=0,sel=null,ask='',col=null;
+try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const played=r=>r.holes.filter(h=>h.s!=null);
+const sum=(a,k)=>a.reduce((t,h)=>t+(h[k]||0),0);
+const diff=n=>n>0?'+'+n:n===0?'E':''+n;
+const line=r=>{const p=played(r);return p.length?`${sum(p,'s')}타 (${diff(sum(p,'s')-sum(p,'par'))}) · ${p.length}홀`:'기록 없음'};
+const grid=r=>`<div class="holes">${r.holes.map((h,i)=>`<button data-a="go" data-v="${i}" class="${view=='play'&&i==hole?'now':''}" aria-label="${i+1}번 홀">${i+1}<span class="${h.s==null?'':h.s<h.par?'under':h.s>h.par?'over':''}">${h.s??'-'}</span></button>`).join('')}</div>`;
+const step=(label,k,v)=>`<div class="row step"><b style="text-align:left">${label}</b><button data-a="dec" data-v="${k}" aria-label="${label} 줄이기">−</button><b style="flex:none">${v}</b><button data-a="inc" data-v="${k}" aria-label="${label} 늘리기">+</button></div>`;
+const ko=v=>new Date(v+'T00:00').toLocaleDateString('ko-KR');
+const iso=d=>d.split('.').map(t=>t.trim()).filter(Boolean).map(t=>t.padStart(2,'0')).join('-');
+function render(){
+ S.rounds.sort((a,b)=>iso(b.date).localeCompare(iso(a.date))||b.id.localeCompare(a.id));
+ let h='';
+ if(view=='home'){
+  h=`<h1>⛳ 골프 라운드 기록장</h1>`;
+  if(S.cur)h+=`<button class="p item" data-a="resume">이어서 기록: ${esc(S.cur.name)}<br>${line(S.cur)}</button>`;
+  else h+=`${S.rounds.length?`<div class="row"><select id="course" aria-label="저장된 골프장"><option value="">저장된 골프장에서 고르기</option>${[...new Set(S.rounds.map(q=>q.name))].map(n=>`<option>${esc(n)}</option>`).join('')}</select></div>`:''}<input id="name" placeholder="골프장 이름" aria-label="골프장 이름"><input id="date" type="date" value="${new Date().toLocaleDateString('sv-SE')}" aria-label="라운드 날짜"><div class="row"><button class="p fill" data-a="new" data-v="18">18홀 시작</button><button class="fill" data-a="new" data-v="9">9홀 시작</button></div>`;
+  if(S.rounds.length)h+=`<button class="item" data-a="all">📊 누적 통계 보기</button>`;
+  h+=`<details style="margin:8px 0"><summary style="padding:10px 0">내 클럽 목록 바꾸기</summary><p class="mute">쉼표로 나눠 적으세요. 모두 지우면 기본 목록으로 돌아갑니다.</p><textarea id="clubs" rows="5" aria-label="내 클럽 목록" style="width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px">${esc(S.clubs?.trim()?S.clubs:CLUBS.join(', '))}</textarea></details>`;
+  h+=coach();
+  h+=`<h2>지난 라운드</h2>`+(S.rounds.length?S.rounds.map(r=>`<div class="row"><button class="fill" style="text-align:left;min-width:0" data-a="open" data-v="${r.id}"><b>${esc(r.name)}</b> <span class="mute">${esc(r.date)}</span><br>${line(r)}</button><button data-a="rm" data-v="${r.id}" aria-label="${esc(r.name)} 기록 삭제">${ask=='rm'+r.id?'삭제 확인':'삭제'}</button></div>`).join(''):'<p class="mute">라운드를 마치면 여기에 쌓입니다.</p>');
+ }else if(view=='play'){
+  const r=S.ed||S.cur,x=r.holes[hole],s=x.s??x.par,p=played(r);
+  h=`<div class="row"><button data-a="home">${S.ed?'수정 취소':'처음으로'}</button><span class="fill mute" style="text-align:right">${line(r)}</span></div>
+  <div class="row"><input data-r="name" value="${esc(r.name)}" aria-label="골프장 이름"><input type="date" data-r="date" value="${iso(r.date)}" aria-label="라운드 날짜"></div>
+  <div class="big">${hole+1}번 홀 · 파 ${x.par}<strong>${s}</strong><span class="mute">${x.s==null?'아직 저장 전':diff(x.s-x.par)}</span></div>
+  <div class="row">${[3,4,5].map(n=>`<button class="fill ${x.par==n?'p':''}" data-a="par" data-v="${n}">파 ${n}</button>`).join('')}</div>
+  <div class="row">${dist(x,'len','홀 전체 거리')}</div>
+  ${shots(x)}${step('퍼트 횟수','pt',x.pt??2)}${putts(x)}
+  <h3>스코어</h3>${step('타수 (벌타 포함)','s',s)}${step('벌타 (OB·해저드)','pen',x.pen||0)}
+  <div class="row"><button data-a="prev" ${hole?'':'disabled'}>이전 홀</button><button class="p fill" data-a="next">${hole<r.holes.length-1?'저장하고 다음 홀':'마지막 홀 저장'}</button></div>
+  ${grid(r)}<button class="item" data-a="end">${S.ed?'수정 저장하기':ask=='end'?`한 번 더 누르면 종료 (${p.length}/${r.holes.length}홀 저장됨)`:'라운드 종료'}</button>`;
+ }else if(view=='all'){
+  h=totals();
+ }else{
+  const r=sel,p=played(r),none=0;
+  h=`<div class="row"><button data-a="home">처음으로</button></div><h1>${esc(r.name)} <span class="mute">${esc(r.date)}</span></h1>
+  <div class="big">총 타수<strong>${sum(p,'s')}</strong>${diff(sum(p,'s')-sum(p,'par'))} · ${p.length}홀</div>${grid(r)}
+  <p>퍼트 ${sum(p,'pt')}개 · 벌타 ${sum(p,'pen')}타</p>${stats(p)}
+  <h2>홀별 샷 기록</h2>${r.holes.map((x,i)=>x.s==null?'':detail(x,i)).join('')}
+  ${sel.who?`<p class="mute">${esc(sel.who)} 님의 기록</p>`:`<input id="me" placeholder="내 이름 (선생님이 볼 이름)" aria-label="내 이름" value="${esc(S.me||'')}"><button class="item p" data-a="send">선생님께 보내기</button><p class="mute">${msg}</p><textarea id="out" rows="3" readonly ${ask=='send'?'':'hidden'} style="width:100%"></textarea><button class="item" data-a="edit">이 기록 수정</button>`}<button class="item" data-a="del">${ask=='del'?'한 번 더 누르면 삭제':'이 기록 삭제'}</button>`;
+ }
+ $.innerHTML=h;
+}
+const CLUBS=['드라이버','3번 우드','5번 우드','유틸리티','3번 아이언','4번 아이언','5번 아이언','6번 아이언','7번 아이언','8번 아이언','9번 아이언','PW','52도 웨지','58도 웨지','퍼터'];
+const DIR={on:'온',F:'앞',B:'뒤',L:'좌',R:'우'},FW={hit:'페어웨이',L:'좌측',R:'우측'};
+const club=(x,k)=>`<select data-k="${k}" aria-label="클럽"><option value="">클럽 선택</option>${[...new Set([...(S.clubs?.trim()?S.clubs.split(',').map(c=>c.trim()).filter(Boolean):CLUBS),x[k]].filter(Boolean))].map(c=>`<option ${x[k]==c?'selected':''}>${esc(c)}</option>`).join('')}</select>`;
+const dist=(x,k,label)=>`<input type="number" inputmode="decimal" min="0" data-k="${k}" value="${esc(x[k]??'')}" placeholder="${label} (m)" aria-label="${label} 미터">`;
+const pick=(x,k,map)=>`<div class="row opts">${Object.entries(map).map(([v,t])=>`<button data-a="pick" data-k="${k}" data-v="${v}" class="${x[k]==v?'p':''}">${t}</button>`).join('')}</div>`;
+const PEN={OB:'OB',HZ:'해저드'};
+const putts=x=>['pd','pd2','pd3'].slice(0,x.pt??2).map((k,i)=>`<div class="row">${dist(x,k,['첫 번째','두 번째','세 번째'][i]+' 퍼트 거리')}</div>`).join('');
+const shots=x=>`<h3>티샷</h3><div class="row">${x.par==3?dist(x,'d1','거리'):''}${club(x,'tee')}</div>${pick(x,'p1',PEN)}${x.par>3?pick(x,'fw',FW)+`<h3>세컨샷</h3><div class="row">${dist(x,'d2','거리')}${club(x,'c2')}</div>${pick(x,'p2',PEN)}`:''}${x.par>4?`<h3>서드샷</h3><div class="row">${dist(x,'d3','거리')}${club(x,'c3')}</div>${pick(x,'p3',PEN)}`:''}<h3>그린 (빗나갔으면 방향)</h3>${pick(x,'gr',DIR)}${x.gr&&x.gr!='on'?`<h3>어프로치</h3><div class="row">${dist(x,'ad','남은 거리')}${club(x,'ac')}</div>`:''}<h3>퍼팅</h3>`;
+const detail=(x,i)=>{const j=a=>a.filter(Boolean).join(' '),m=v=>v?esc(v)+'m':'';return `<p><b>${i+1}번 홀 · 파${x.par} · ${x.s}타</b><br><span class="mute">${[j(['티샷',x.par==3?m(x.d1):'',esc(x.tee||''),FW[x.fw]||'',PEN[x.p1]||'']),x.d2||x.c2||x.p2?j(['세컨',m(x.d2),esc(x.c2||''),PEN[x.p2]||'']):'',x.d3||x.c3||x.p3?j(['서드',m(x.d3),esc(x.c3||''),PEN[x.p3]||'']):'',x.gr?'그린 '+DIR[x.gr]:'',x.gr!='on'&&(x.ad||x.ac)?j(['어프로치',m(x.ad),esc(x.ac||'')]):'',j(['퍼팅',[x.pd,x.pd2,x.pd3].slice(0,x.pt??0).filter(Boolean).map(m).join(' → '),(x.pt??0)+'회'])].filter(Boolean).join(' / ')}</span></p>`};
+$.oninput=e=>{if(e.target.id=='me'){S.me=e.target.value;save();return}if(e.target.id=='clubs'){S.clubs=e.target.value;save();return}if(e.target.id=='course'){document.getElementById('name').value=e.target.value;return}const {k,r:f}=e.target.dataset,v=e.target.value,r=S.ed||S.cur;if(view!='play')return;if(k)r.holes[hole][k]=v;if(f&&v)r[f]=f=='date'?ko(v):v;save()};
+const rate=(label,n,d)=>`<div class="row" style="margin:2px 0"><span class="fill">${label}</span><span class="mute">${n}/${d}</span><b style="flex:none;min-width:4ch;text-align:right">${d?Math.round(n/d*100)+'%':'-'}</b></div>`;
+const gir=p=>{const cols=[[3,'d1'],[4,'d2'],[5,'d3']];
+const cell=a=>`<td style="text-align:right;padding:4px 0">${a.length?Math.round(a.filter(x=>x.gr=='on').length/a.length*100)+'%<br><span class="mute">'+a.filter(x=>x.gr=='on').length+'/'+a.length+'</span>':'-'}</td>`;
+return '<h2>거리별 그린 적중률</h2><table style="width:100%;border-collapse:collapse"><tr class="mute"><th></th><th>파3 티샷</th><th>파4 세컨</th><th>파5 서드</th><th>전체</th></tr>'+[['50m 이내',0,50],['50~75m',50,75],['75~100m',75,100],['100~125m',100,125],['125~150m',125,150],['150~175m',150,175],['175~200m',175,200],['200m 초과',200,1e9]].map(([l,lo,hi])=>{const by=cols.map(([par,k])=>p.filter(x=>x.par==par&&x.gr&&+x[k]>lo&&+x[k]<=hi));return `<tr style="border-top:1px solid var(--line)"><td>${l}</td>${by.map(cell).join('')}${cell(by.flat())}</tr>`}).join('')+'</table>'};
+const stats=p=>{const n=(a,t)=>a.filter(t).length,f=p.filter(x=>x.par>3&&x.fw!=null),g=p.filter(x=>x.gr),miss=g.filter(x=>x.gr!='on'),all=p.length;
+return '<h2>티샷</h2>'+rate('페어웨이 안착',n(f,x=>x.fw===true||x.fw=='hit'),f.length)+rate('좌측',n(f,x=>x.fw=='L'),f.length)+rate('우측',n(f,x=>x.fw=='R'),f.length)
++['p1','p2','p3'].map((k,i)=>['OB','HZ'].map(t=>rate(['티샷 ','세컨샷 ','서드샷 '][i]+PEN[t],n(p,x=>x[k]==t),all)).join('')).join('')+'<h2>그린</h2>'+rate('그린 적중',g.length-miss.length,g.length)+['F','B','L','R'].map(k=>rate(DIR[k]+'쪽으로 빗나감',n(miss,x=>x.gr==k),g.length)).join('')+rate('그린 놓치고 파 이하',n(miss,x=>x.s<=x.par),miss.length)
++gir(p)+'<h2>퍼팅</h2>'+[['전체 평균',x=>true],['그린 적중 홀',x=>x.gr=='on'],['첫 퍼트 2m 이내',x=>x.pd&&+x.pd<=2],['2m 초과 3m 이내',x=>+x.pd>2&&+x.pd<=3],['3m 초과 5m 이내',x=>+x.pd>3&&+x.pd<=5],['5m 초과 10m 이내',x=>+x.pd>5&&+x.pd<=10],['10m 초과',x=>+x.pd>10]].map(([l,t])=>{const a=p.filter(x=>x.pt!=null&&t(x));return `<div class="row" style="margin:2px 0"><span class="fill">${l}</span><span class="mute">${a.length}홀</span><b style="flex:none;min-width:5ch;text-align:right">${a.length?(sum(a,'pt')/a.length).toFixed(2)+'개':'-'}</b></div>`}).join('')+rate('1퍼트 이하',n(p,x=>x.pt<=1),all)+rate('2퍼트',n(p,x=>x.pt==2),all)+rate('3퍼트 이상',n(p,x=>x.pt>=3),all)
++'<h2>스코어</h2>'+[['버디 이상',d=>d<0],['파',d=>d==0],['보기',d=>d==1],['더블 이상',d=>d>1]].map(([l,t])=>rate(l,n(p,x=>t(x.s-x.par)),all)).join('')};
+let N=0;
+let who='',msg='';
+const studs=()=>S.students||[],pool=()=>who?studs().filter(r=>r.who==who):S.rounds;
+const num=v=>Number.isFinite(+v)&&v!==null&&v!==''?+v:undefined;
+function clean(o){const r=o.r,str=v=>String(v??'').slice(0,40);
+ if(!Array.isArray(r.holes)||r.holes.length>18)throw 0;
+ return {who:str(o.who).trim()||'이름 없음',id:'r'+String(r.id).replace(/\D/g,''),name:str(r.name),date:str(r.date),holes:r.holes.map(h=>{const x={par:num(h.par)||4};for(const k of ['s','pt','pen'])if(num(h[k])!==undefined)x[k]=num(h[k]);for(const k of ['tee','fw','d1','d2','c2','d3','c3','gr','ad','ac','pd','pd2','pd3','p1','p2','p3','len'])if(h[k]!=null)x[k]=typeof h[k]=='boolean'?h[k]:str(h[k]);return x})}}
+const coach=()=>`<h2>제자 기록</h2>${[...new Set(studs().map(r=>r.who))].map(n=>`<h3>${esc(n)}</h3><button class="item" data-a="all" data-v="${esc(n)}">📊 누적 통계</button>${studs().filter(r=>r.who==n).map(r=>`<button class="item" data-a="sopen" data-v="${r.id}" data-k="${esc(n)}">${esc(r.date)} ${esc(r.name)}<br>${line(r)}</button>`).join('')}`).join('')}<details style="margin:8px 0" ${msg?'open':''}><summary style="padding:10px 0">제자 기록 받기 (선생님용)</summary><textarea id="in" rows="4" placeholder="제자가 보낸 글 전체를 붙여넣으세요" style="width:100%;font:inherit;color:inherit;background:var(--card)"></textarea><button class="item p" data-a="import">불러오기</button><p class="mute">${msg}</p></details>`;
+const totals=()=>{const A=pool(),L=N?A.slice(0,N):A,p=L.flatMap(played),n=p.length;
+const avg=len=>{const a=L.filter(r=>r.holes.length==len&&played(r).length==len).map(r=>sum(r.holes,'s'));return a.length?`<p><b>${len}홀</b> 평균 ${(a.reduce((t,v)=>t+v,0)/a.length).toFixed(1)}타 · 최고 ${Math.min(...a)}타 (${a.length}회)</p>`:''};
+const per=(k,l)=>`<p>홀당 평균 ${l} ${n?(sum(p,k)/n).toFixed(2):'-'}</p>`;
+return `<div class="row"><button data-a="home">처음으로</button></div><h1>${esc(who)} 누적 통계</h1><div class="row opts">${[5,10,20,0].map(v=>`<button data-a="range" data-v="${v}" class="${N==v?'p':''}">${v?'최근 '+v:'전체'}</button>`).join('')}</div><div class="big">기록한 라운드<strong>${L.length}</strong>총 ${n}홀</div>${avg(18)}${avg(9)}${per('pt','퍼트')}${per('pen','벌타')}${stats(p)}<h2>라운드별 (홀당 파 대비)</h2>${L.map(r=>{const q=played(r);return `<div class="row" style="margin:2px 0"><span class="fill">${esc(r.date)} ${esc(r.name)}</span><b>${q.length?((sum(q,'s')-sum(q,'par'))/q.length).toFixed(2):'-'}</b></div>`}).join('')}`};
+const commit=x=>{x.s??=x.par;x.pt??=2};
+async function upload(r){if(!col)return;try{await col.doc(r.id).set({...r,synced:true});r.synced=true;save()}catch(e){}}
+$.onclick=e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a,v=b.dataset.v;if(a!='import')msg='';const r=S.ed||S.cur,x=r&&r.holes[hole],was=ask;ask='';
+ if(a=='new'){S.cur={id:'r'+Date.now(),name:document.getElementById('name').value.trim()||'이름 없는 골프장',date:ko(document.getElementById('date').value||new Date().toLocaleDateString('sv-SE')),holes:Array.from({length:+v},(_,i)=>{const o=S.rounds.find(q=>q.name==document.getElementById('name').value.trim()&&q.holes[i]?.s!=null)?.holes[i];return {par:o?.par||4,...(o?.len?{len:o.len}:{})}})};S.ed=null;hole=0;view='play'}
+ else if(a=='home'){S.ed=null;view='home'}
+ else if(a=='edit'){S.ed=JSON.parse(JSON.stringify(sel));hole=0;view='play'}
+ else if(a=='all'){view='all';who=v||''}
+ else if(a=='sopen'){sel=studs().find(q=>q.id==v&&q.who==b.dataset.k);view='sum'}
+ else if(a=='send'){if(!S.me?.trim())msg='이름을 먼저 적어주세요.';else{ask='send';msg='아래 글을 전부 복사해 카카오톡으로 선생님께 보내세요.';save();render();const t=document.getElementById('out');t.value='GOLF1:'+JSON.stringify({who:S.me,r:sel});t.select();navigator.clipboard?.writeText(t.value).then(()=>{const p=t.previousElementSibling;p.textContent='복사했어요. 카카오톡에 붙여넣어 선생님께 보내세요.'}).catch(()=>{});return}}
+ else if(a=='import'){try{const t=document.getElementById('in').value,n=clean(JSON.parse(t.slice(t.indexOf('GOLF1:')+6).trim()));S.students=[n,...studs().filter(q=>q.id!=n.id||q.who!=n.who)].sort((p,q)=>iso(q.date).localeCompare(iso(p.date)));msg=esc(n.who)+' 님의 기록을 불러왔어요.'}catch(e){msg='읽지 못했어요. 받은 글 전체를 붙여넣어 주세요.'}}
+ else if(a=='range')N=+v;
+ else if(a=='resume'){S.ed=null;view='play';hole=Math.max(0,S.cur.holes.findIndex(h=>h.s==null))}
+ else if(a=='open'){sel=S.rounds.find(q=>q.id==v);view='sum'}
+ else if(a=='go'){if(view=='play')hole=+v}
+ else if(a=='par')x.par=+v;
+ else if(a=='inc'||a=='dec'){commit(x);const d=a=='inc'?1:-1;
+  if(v=='pen'){const n=Math.max(0,(x.pen||0)+d);x.s=Math.max(1,x.s+n-(x.pen||0));x.pen=n}
+  else x[v]=Math.max(v=='s'?1:0,x[v]+d)}
+ else if(a=='pick')x[b.dataset.k]=x[b.dataset.k]==v?null:v;
+ else if(a=='prev')hole--;
+ else if(a=='next'){commit(x);if(hole<r.holes.length-1)hole++}
+ else if(a=='end'){if(S.ed){S.ed.synced=false;S.rounds=S.rounds.map(q=>q.id==S.ed.id?S.ed:q);sel=S.ed;upload(S.ed);S.ed=null;view='sum'}else if(was!='end')ask='end';else{if(played(r).length){S.rounds.unshift(r);sel=r;view='sum';upload(r)}else view='home';S.cur=null}}
+ else if(a=='rm'){if(was!='rm'+v)ask='rm'+v;else{S.rounds=S.rounds.filter(q=>q.id!=v);col&&col.doc(v).delete().catch(()=>{})}}
+ else if(a=='del'){if(was!='del')ask='del';else{if(sel.who)S.students=studs().filter(q=>q.id!=sel.id||q.who!=sel.who);else{S.rounds=S.rounds.filter(q=>q.id!=sel.id);col&&col.doc(sel.id).delete().catch(()=>{})}view='home'}}
+ save();render();
+};
+render();
+(async()=>{try{
+ const db=await window.claude?.use('db'),user=await window.claude?.use('user');
+ const id=user&&await user.id();if(!db||!id)return;
+ col=db.collection('data/users/'+id);
+ col.onSnapshot(snap=>{
+  if(snap.metadata?.fromCache)return;
+  const remote=snap.docs.map(d=>({...d.data()}));
+  const local=S.rounds.filter(q=>!q.synced);
+  S.rounds=[...remote.filter(m=>!local.some(q=>q.id==m.id)),...local].sort((a,b)=>b.id.localeCompare(a.id));
+  save();local.forEach(upload);if(view=='home'&&!document.getElementById('name')?.value)render();
+ });
+}catch(e){}})();
+</script></body></html>
